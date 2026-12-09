@@ -1,0 +1,14 @@
+# Dependencias
+node_modules/
+
+# Builds
+dist/
+web-build/
+.expo/
+
+# Env
+.env
+.env*.local
+
+# Sistema
+.DS_Store
