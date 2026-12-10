@@ -9,6 +9,7 @@ import {
   Image,
   ScrollView,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from './lib/supabase';
@@ -136,26 +137,31 @@ export default function App() {
     }
   };
 
-  // 4. Cerrar sesión
+  // 4. Cerrar sesión (funciona en web y móvil)
   const handleLogout = () => {
-    Alert.alert(
-      'Atención',
-      'Si cierras sesión perderás tu QR y tus puntos. ¿Estás seguro?',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Cerrar sesión',
-          style: 'destructive',
-          onPress: async () => {
-            await supabase.auth.signOut();
-            setUserId(null);
-            setLoyalty({ totalStamps: 0, redeemedStamps: 0, availableStamps: 0, rewards: [], challenges: [], history: [] });
-            setStampDates([]);
-            setProfileName('');
-          },
-        },
-      ]
-    );
+    const doLogout = async () => {
+      await supabase.auth.signOut();
+      setUserId(null);
+      setLoyalty({ totalStamps: 0, redeemedStamps: 0, availableStamps: 0, rewards: [], challenges: [], history: [] });
+      setStampDates([]);
+      setPublications([]);
+      setProfileName('');
+    };
+
+    if (Platform.OS === 'web') {
+      if (window.confirm('¿Cerrar sesión? Perderás tu QR y tus puntos.')) {
+        doLogout();
+      }
+    } else {
+      Alert.alert(
+        'Atención',
+        'Si cierras sesión perderás tu QR y tus puntos. ¿Estás seguro?',
+        [
+          { text: 'Cancelar', style: 'cancel' },
+          { text: 'Cerrar sesión', style: 'destructive', onPress: doLogout },
+        ]
+      );
+    }
   };
 
   // 5. Canjear recompensa
