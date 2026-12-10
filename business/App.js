@@ -428,6 +428,11 @@ export default function App() {
                     Negocio: {item.businesses.join(', ')}
                   </Text>
                 )}
+                {item.performers.length > 0 && (
+                  <Text style={{ fontSize: 12, color: '#78909c', marginTop: 2 }} numberOfLines={1}>
+                    Atendido por: {item.performers.join(', ')}
+                  </Text>
+                )}
               </View>
               <View style={styles.clientPointsBadge}>
                 <Text style={{ fontWeight: 'bold', color: '#2e7d32' }}>{item.points} pts</Text>
