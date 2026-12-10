@@ -10,6 +10,7 @@ import {
   ScrollView,
   ActivityIndicator,
   Platform,
+  Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { supabase } from './lib/supabase';
@@ -285,6 +286,8 @@ export default function App() {
 // Vista: Mi Tarjeta (QR + sellos + historial)
 // ============================================================
 function TarjetaView({ profileName, userId, loyalty, onLogout }) {
+  const [settingsVisible, setSettingsVisible] = useState(false);
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>¡Hola, {profileName || 'Cervecero'}!</Text>
@@ -314,10 +317,6 @@ function TarjetaView({ profileName, userId, loyalty, onLogout }) {
 
       <Text style={styles.idText}>ID: {userId ? userId.substring(0, 8) + '...' : 'Cargando...'}</Text>
 
-      <TouchableOpacity style={styles.buttonRed} onPress={onLogout}>
-        <Text style={styles.buttonText}>Cerrar Sesión</Text>
-      </TouchableOpacity>
-
       <View style={styles.historySection}>
         <Text style={styles.historyTitle}>Tus Sellos Recientes</Text>
         {loyalty.history.length === 0 ? (
@@ -337,6 +336,28 @@ function TarjetaView({ profileName, userId, loyalty, onLogout }) {
           ))
         )}
       </View>
+
+      <TouchableOpacity style={styles.settingsButton} onPress={() => setSettingsVisible(true)}>
+        <Ionicons name="settings-outline" size={18} color="#888" />
+        <Text style={styles.settingsText}>Opciones de cuenta</Text>
+      </TouchableOpacity>
+
+      <Modal visible={settingsVisible} transparent animationType="fade" onRequestClose={() => setSettingsVisible(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Opciones de cuenta</Text>
+            <Text style={styles.modalBody}>
+              Tu tarjeta está vinculada a este dispositivo. Si borras los datos del navegador o cierras sesión, perderás tus puntos.
+            </Text>
+            <TouchableOpacity style={styles.modalLogout} onPress={onLogout}>
+              <Text style={styles.modalLogoutText}>Cerrar Sesión</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.modalCancel} onPress={() => setSettingsVisible(false)}>
+              <Text style={styles.modalCancelText}>Cerrar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -572,4 +593,16 @@ const styles = StyleSheet.create({
   pubTitle: { color: '#ffffff', fontSize: 16, fontWeight: 'bold', marginBottom: 4 },
   pubBody: { color: '#cccccc', fontSize: 14, marginBottom: 6 },
   pubDate: { color: '#888', fontSize: 11 },
+
+  settingsButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 12, marginTop: 10 },
+  settingsText: { color: '#888', fontSize: 14, marginLeft: 6 },
+
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', padding: 30 },
+  modalCard: { width: '100%', backgroundColor: '#1e1e1e', borderRadius: 20, padding: 24 },
+  modalTitle: { color: '#ffffff', fontSize: 20, fontWeight: 'bold', marginBottom: 12, textAlign: 'center' },
+  modalBody: { color: '#aaaaaa', fontSize: 14, lineHeight: 20, marginBottom: 20, textAlign: 'center' },
+  modalLogout: { backgroundColor: '#d32f2f', paddingVertical: 13, borderRadius: 10, alignItems: 'center', marginBottom: 10 },
+  modalLogoutText: { color: '#ffffff', fontSize: 16, fontWeight: 'bold' },
+  modalCancel: { paddingVertical: 12, borderRadius: 10, alignItems: 'center', borderWidth: 1, borderColor: '#444' },
+  modalCancelText: { color: '#cccccc', fontSize: 16 },
 });
