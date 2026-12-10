@@ -14,7 +14,7 @@ const ADMIN_MENU = [
   { id: '3', title: 'Publicaciones', icon: 'megaphone', color: '#ab47bc' },
   { id: '4', title: 'Comentarios', icon: 'chatbubble-ellipses', color: '#26c6da' },
   { id: '5', title: 'Fidelidad', icon: 'pricetag', color: '#ffa726' },
-  { id: '6', title: 'Empleados', icon: 'people-outline', color: '#78909c' },
+  { id: '6', title: 'Negocios', icon: 'storefront', color: '#78909c' },
   { id: '7', title: 'Directorio', icon: 'business', color: '#5c6bc0' },
   { id: '8', title: 'Referido', icon: 'heart', color: '#ec407a' },
   { id: '9', title: 'Suscripción', icon: 'sync', color: '#7e57c2' },
@@ -107,14 +107,26 @@ export default function App() {
   // Comentarios
   const [commentsList, setCommentsList] = useState([]);
 
-  // Empleados
-  const [employeesList, setEmployeesList] = useState([]);
+  // Negocios
+  const [businessName, setBusinessName] = useState('');
+  const [myBusinessId, setMyBusinessId] = useState(null);
+  const [leaderboard, setLeaderboard] = useState([]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => setSession(session));
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => setSession(session));
     return () => authListener.subscription.unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    supabase
+      .from('profiles')
+      .select('business_id')
+      .eq('id', session.user.id)
+      .single()
+      .then(({ data }) => setMyBusinessId(data?.business_id || null));
+  }, [session]);
 
   const handleAuth = async () => {
     if (!email || !password) return Alert.alert('Error', 'Llena todos los campos');
@@ -144,34 +156,48 @@ export default function App() {
 
   // ---- CLIENTES (con empleado que dio los puntos) ----
   const fetchClients = async () => {
-    const [{ data: profiles, error }, { data: txs }, { data: allProfiles }] = await Promise.all([
-      supabase.from('profiles').select('id, full_name, email, role, approved'),
-      supabase.from('transactions').select('user_id, performed_by'),
+    const [{ data: profiles, error }, { data: txs }, { data: businesses }, { data: allProfiles }] = await Promise.all([
+      supabase.from('profiles').select('id, full_name, email, role, approved, business_id'),
+      supabase.from('transactions').select('user_id, performed_by, business_id'),
+      supabase.from('businesses').select('id, name'),
       supabase.from('profiles').select('id, full_name, email'),
     ]);
 
     if (error) { Alert.alert('Clientes', error.message); return; }
 
+    const bizName = {};
+    (businesses || []).forEach((b) => { bizName[b.id] = b.name; });
     const nameOf = {};
     (allProfiles || []).forEach((p) => { nameOf[p.id] = p.full_name || p.email || p.id.substring(0, 8); });
 
     const map = {};
+    const bizCount = {};
     (txs || []).forEach((tx) => {
-      if (!map[tx.user_id]) map[tx.user_id] = { count: 0, performers: {} };
+      if (!map[tx.user_id]) map[tx.user_id] = { count: 0, businesses: {}, performers: {} };
       map[tx.user_id].count += 1;
+      if (tx.business_id) {
+        map[tx.user_id].businesses[tx.business_id] = true;
+        bizCount[tx.business_id] = (bizCount[tx.business_id] || 0) + 1;
+      }
       if (tx.performed_by) map[tx.user_id].performers[tx.performed_by] = true;
     });
 
     const clients = (profiles || [])
       .filter((p) => p.role !== 'business')
       .map((p) => {
-        const info = map[p.id] || { count: 0, performers: {} };
+        const info = map[p.id] || { count: 0, businesses: {}, performers: {} };
+        const businessesOf = Object.keys(info.businesses).map((id) => bizName[id] || 'Negocio');
         const performers = Object.keys(info.performers).map((id) => nameOf[id] || 'Empleado');
-        return { ...p, points: info.count, performers };
+        return { ...p, points: info.count, businesses: businessesOf, performers };
       })
       .sort((a, b) => b.points - a.points);
 
     setClientsList(clients);
+
+    const lb = (businesses || [])
+      .map((b) => ({ id: b.id, name: b.name, points: bizCount[b.id] || 0 }))
+      .sort((a, b) => b.points - a.points);
+    setLeaderboard(lb);
   };
 
   const fetchBusinesses = async () => {
@@ -279,17 +305,24 @@ export default function App() {
     else fetchComments();
   };
 
-  // ---- EMPLEADOS ----
-  const fetchEmployees = async () => {
-    const { data, error } = await supabase.from('profiles').select('*').eq('role', 'business');
-    if (!error && data) setEmployeesList(data);
-    else if (error) Alert.alert('Empleados', error.message);
+  // ---- NEGOCIOS ----
+  const addBusiness = async () => {
+    if (!businessName.trim()) return Alert.alert('Atención', 'Ingresa el nombre del negocio.');
+    const { error } = await supabase.from('businesses').insert([{ name: businessName.trim() }]);
+    if (error) Alert.alert('Error', error.message);
+    else { setBusinessName(''); fetchBusinesses(); }
   };
 
-  const toggleApproved = async (emp) => {
-    const { error } = await supabase.from('profiles').update({ approved: !emp.approved }).eq('id', emp.id);
+  const deleteBusiness = async (id) => {
+    const { error } = await supabase.from('businesses').delete().eq('id', id);
     if (error) Alert.alert('Error', error.message);
-    else fetchEmployees();
+    else fetchBusinesses();
+  };
+
+  const assignMeBusiness = async (id) => {
+    const { error } = await supabase.from('profiles').update({ business_id: id }).eq('id', session.user.id);
+    if (error) Alert.alert('Error', error.message);
+    else { setMyBusinessId(id); Alert.alert('Listo', 'Ahora darás puntos como este negocio.'); }
   };
 
   // ---- SCANNER ----
@@ -313,7 +346,7 @@ export default function App() {
   };
 
   const addStamp = async () => {
-    const business_id = await getBusinessId();
+    const business_id = myBusinessId || (await getBusinessId());
     const { data: { session: s } } = await supabase.auth.getSession();
     const { error } = await supabase.from('transactions').insert([
       { user_id: selectedClientId, business_id, performed_by: s?.user?.id },
@@ -338,7 +371,7 @@ export default function App() {
     else if (title === 'Publicaciones') { fetchPublications(); fetchClients(); setCurrentScreen('publicaciones'); }
     else if (title === 'Comentarios') { fetchComments(); setCurrentScreen('comentarios'); }
     else if (title === 'Fidelidad') { fetchRewards(); setCurrentScreen('fidelidad'); }
-    else if (title === 'Empleados') { fetchEmployees(); setCurrentScreen('empleados'); }
+    else if (title === 'Negocios') { fetchBusinesses(); setCurrentScreen('negocios'); }
     else if (title === 'Directorio') { fetchBusinesses(); setCurrentScreen('directory'); }
     else if (title === 'Retos') { fetchChallenges(); setCurrentScreen('retos'); }
     else alert(`Abriendo ${title}...`);
@@ -390,9 +423,9 @@ export default function App() {
               <View style={{ flex: 1, marginLeft: 15 }}>
                 <Text style={{ fontSize: 16, fontWeight: 'bold', color: '#333' }}>{item.full_name || item.email || 'Cliente'}</Text>
                 <Text style={{ fontSize: 12, color: '#888' }}>ID: {item.id.substring(0, 8)}...</Text>
-                {item.performers.length > 0 && (
-                  <Text style={{ fontSize: 12, color: '#78909c', marginTop: 2 }} numberOfLines={1}>
-                    Atendido por: {item.performers.join(', ')}
+                {item.businesses.length > 0 && (
+                  <Text style={{ fontSize: 12, color: '#5c6bc0', marginTop: 2 }} numberOfLines={1}>
+                    Negocio: {item.businesses.join(', ')}
                   </Text>
                 )}
               </View>
@@ -437,6 +470,24 @@ export default function App() {
                 color="#ffc107"
                 horizontal
               />
+            )}
+          </View>
+
+          <View style={[styles.chartContainer, { backgroundColor: '#e8eaf6' }]}>
+            <View style={styles.chartHeader}>
+              <View style={[styles.iconBox, { backgroundColor: '#c5cae9' }]}><Ionicons name="trophy" size={16} color="#5c6bc0" /></View>
+              <Text style={[styles.chartTitle, { color: '#5c6bc0' }]}>RANKING DE NEGOCIOS</Text>
+            </View>
+            {leaderboard.length === 0 ? (
+              <Text style={styles.emptyText}>No hay negocios registrados.</Text>
+            ) : (
+              leaderboard.map((b, i) => (
+                <View key={b.id} style={styles.leaderRow}>
+                  <Text style={styles.leaderPos}>{i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `#${i + 1}`}</Text>
+                  <Text style={styles.leaderName} numberOfLines={1}>{b.name}</Text>
+                  <Text style={styles.leaderPoints}>{b.points} pts</Text>
+                </View>
+              ))
             )}
           </View>
         </ScrollView>
@@ -597,34 +648,40 @@ export default function App() {
   }
 
   // ============================================================
-  // EMPLEADOS
+  // NEGOCIOS (negocios participantes que dan puntos)
   // ============================================================
-  if (currentScreen === 'empleados') {
+  if (currentScreen === 'negocios') {
     return (
       <View style={styles.container}>
-        <Header title="Empleados" />
+        <Header title="Negocios" />
+        <View style={styles.formCard}>
+          <Text style={styles.formTitle}>Agregar negocio participante</Text>
+          <TextInput style={styles.formInput} placeholder="Nombre del negocio" placeholderTextColor="#888" value={businessName} onChangeText={setBusinessName} />
+          <TouchableOpacity style={styles.addButton} onPress={addBusiness}><Text style={styles.buttonText}>Agregar negocio</Text></TouchableOpacity>
+        </View>
+
         <FlatList
-          data={employeesList}
+          data={businessesList}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={{ padding: 20 }}
+          contentContainerStyle={{ padding: 20, paddingTop: 0 }}
           renderItem={({ item }) => (
             <View style={styles.listRow}>
-              <View style={styles.clientAvatar}><Ionicons name="person-outline" size={22} color="#fff" /></View>
+              <View style={styles.clientAvatar}><Ionicons name="storefront" size={22} color="#fff" /></View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.listTitle}>{item.full_name || item.email || 'Empleado'}</Text>
-                <Text style={styles.listSubtitle}>{item.email}</Text>
+                <Text style={styles.listTitle}>{item.name}</Text>
+                {myBusinessId === item.id && <Text style={styles.listSubtitle}>✓ Mi negocio</Text>}
               </View>
-              <TouchableOpacity
-                style={[styles.accessButton, item.approved && styles.accessRevoke]}
-                onPress={() => toggleApproved(item)}
-              >
-                <Text style={[styles.accessText, item.approved && { color: '#d32f2f' }]}>
-                  {item.approved ? 'Quitar acceso' : 'Dar acceso'}
-                </Text>
+              {myBusinessId !== item.id && (
+                <TouchableOpacity style={styles.accessButton} onPress={() => assignMeBusiness(item.id)}>
+                  <Text style={styles.accessText}>Asignarme</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity style={{ marginLeft: 10 }} onPress={() => deleteBusiness(item.id)}>
+                <Ionicons name="trash-outline" size={22} color="#d32f2f" />
               </TouchableOpacity>
             </View>
           )}
-          ListEmptyComponent={() => <Text style={styles.emptyText}>No hay empleados registrados aún.</Text>}
+          ListEmptyComponent={() => <Text style={styles.emptyText}>No hay negocios registrados. Agrega el primero.</Text>}
         />
       </View>
     );
@@ -794,6 +851,10 @@ const styles = StyleSheet.create({
   chartHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
   iconBox: { width: 35, height: 35, borderRadius: 10, justifyContent: 'center', alignItems: 'center', marginRight: 10 },
   chartTitle: { fontSize: 16, fontWeight: 'bold' },
+  leaderRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: '#eee' },
+  leaderPos: { width: 36, fontSize: 16, fontWeight: 'bold', color: '#5c6bc0' },
+  leaderName: { flex: 1, fontSize: 15, color: '#333', fontWeight: '600' },
+  leaderPoints: { fontSize: 15, fontWeight: 'bold', color: '#2e7d32' },
 
   barChartContainer: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-around', height: 160, paddingTop: 20, paddingBottom: 10 },
   barColumn: { alignItems: 'center', justifyContent: 'flex-end', height: '100%', flex: 1 },
