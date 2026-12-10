@@ -29,6 +29,15 @@ const shortName = (name) => {
   return first.length > 9 ? first.slice(0, 8) + '…' : first;
 };
 
+const formatDate = (iso) => {
+  const d = new Date(iso);
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+};
+
+const formatTime = (iso) => {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
 const StarRating = ({ rating }) => (
   <View style={{ flexDirection: 'row' }}>
     {[1, 2, 3, 4, 5].map((n) => (
@@ -82,6 +91,7 @@ export default function App() {
 
   const [selectedClientId, setSelectedClientId] = useState(null);
   const [clientStamps, setClientStamps] = useState(0);
+  const [clientHistory, setClientHistory] = useState([]);
 
   // Clientes
   const [clientsList, setClientsList] = useState([]);
@@ -337,12 +347,34 @@ export default function App() {
     setScanned(true);
     setSelectedClientId(data);
     await fetchClientStamps(data);
+    await fetchClientHistory(data);
     setCurrentScreen('profile');
   };
 
   const fetchClientStamps = async (userId) => {
     const { count } = await supabase.from('transactions').select('*', { count: 'exact', head: true }).eq('user_id', userId);
     setClientStamps(count || 0);
+  };
+
+  const fetchClientHistory = async (userId) => {
+    const { data: txs, error } = await supabase
+      .from('transactions')
+      .select('id, created_at, performed_by, business_id')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
+
+    if (error) { Alert.alert('Historial', error.message); return; }
+
+    const { data: profiles } = await supabase.from('profiles').select('id, full_name');
+    const nameOf = {};
+    (profiles || []).forEach((p) => { nameOf[p.id] = p.full_name; });
+
+    const history = (txs || []).map((tx) => ({
+      ...tx,
+      performer: tx.performed_by ? (nameOf[tx.performed_by] || 'Empleado') : 'Sistema',
+    }));
+
+    setClientHistory(history);
   };
 
   const addStamp = async () => {
@@ -417,7 +449,7 @@ export default function App() {
           renderItem={({ item }) => (
             <TouchableOpacity
               style={styles.clientCard}
-              onPress={() => { setSelectedClientId(item.id); setClientStamps(item.points); setCurrentScreen('profile'); }}
+              onPress={() => { setSelectedClientId(item.id); setClientStamps(item.points); fetchClientHistory(item.id); setCurrentScreen('profile'); }}
             >
               <View style={styles.clientAvatar}><Ionicons name="person" size={24} color="#fff" /></View>
               <View style={{ flex: 1, marginLeft: 15 }}>
@@ -796,7 +828,7 @@ export default function App() {
   // ============================================================
   if (currentScreen === 'profile') {
     return (
-      <View style={styles.profileContainer}>
+      <ScrollView style={{ flex: 1, backgroundColor: '#ffffff' }} contentContainerStyle={{ padding: 20, paddingTop: 50, paddingBottom: 40 }}>
         <View style={styles.profileHeader}>
           <TouchableOpacity onPress={() => setCurrentScreen('dashboard')}><Ionicons name="arrow-back" size={28} color="#333" /></TouchableOpacity>
           <Text style={styles.profileTitle}>Perfil del Cliente</Text>
@@ -808,7 +840,22 @@ export default function App() {
           <TouchableOpacity style={[styles.actionButton, { borderColor: '#d32f2f' }]} onPress={removeStamp}><Text style={[styles.actionText, { color: '#d32f2f' }]}>-1 Punto</Text></TouchableOpacity>
           <TouchableOpacity style={[styles.actionButton, { borderColor: '#2e7d32' }]} onPress={addStamp}><Text style={[styles.actionText, { color: '#2e7d32' }]}>+1 Punto</Text></TouchableOpacity>
         </View>
-      </View>
+
+        <Text style={styles.historyHeading}>Historial de puntos</Text>
+        {clientHistory.length === 0 ? (
+          <Text style={styles.emptyText}>Sin transacciones todavía.</Text>
+        ) : (
+          clientHistory.map((tx) => (
+            <View key={tx.id} style={styles.timelineRow}>
+              <View style={styles.timelineIcon}><Ionicons name="beer" size={18} color="#2e7d32" /></View>
+              <View style={{ flex: 1, marginLeft: 10 }}>
+                <Text style={styles.timelinePerformer}>{tx.performer}</Text>
+                <Text style={styles.timelineDate}>{formatDate(tx.created_at)} · {formatTime(tx.created_at)}</Text>
+              </View>
+            </View>
+          ))
+        )}
+      </ScrollView>
     );
   }
 }
@@ -846,6 +893,11 @@ const styles = StyleSheet.create({
   actionRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 30 },
   actionButton: { flex: 1, borderWidth: 2, padding: 15, borderRadius: 30, alignItems: 'center', marginHorizontal: 5 },
   actionText: { fontSize: 18, fontWeight: 'bold' },
+  historyHeading: { fontSize: 18, fontWeight: 'bold', color: '#333', marginTop: 20, marginBottom: 10 },
+  timelineRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#f5f5f5', borderRadius: 12, padding: 12, marginBottom: 8 },
+  timelineIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#e8f5e9', justifyContent: 'center', alignItems: 'center' },
+  timelinePerformer: { fontSize: 15, fontWeight: 'bold', color: '#333' },
+  timelineDate: { fontSize: 12, color: '#888', marginTop: 2 },
 
   summaryRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20 },
   summaryCard: { flex: 1, backgroundColor: '#f5f5f5', borderRadius: 15, padding: 15, marginHorizontal: 4, alignItems: 'center' },
